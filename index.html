@@ -6,7 +6,7 @@
 <title>Finance Assistant</title>
 
 <!-- PWA setup -->
-<meta name="theme-color" content="#5b5bf6" />
+<meta name="theme-color" content="#ff3b3b" />
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -22,13 +22,8 @@
 
   <!-- Top bar -->
   <header class="topbar">
-    <div class="topbar-content">
-      <div>
-        <p class="topbar-sub">Hi there 👋</p>
-        <h1 id="monthTitle">Month</h1>
-      </div>
-      <button id="themeToggleBtn" class="icon-btn" aria-label="Toggle dark mode">🌙</button>
-    </div>
+    <p class="topbar-sub">Hi there 👋</p>
+    <h1 id="monthTitle">Month</h1>
   </header>
 
   <main id="screens">
@@ -55,37 +50,27 @@
         <button id="editSalaryBtn" class="link-btn on-hero">Edit Monthly Salary →</button>
       </div>
 
-      <!-- Smart insight message -->
-      <div id="insightBanner" class="insight-banner">
-        <span id="insightIcon">✅</span>
-        <span id="insightText">You are on track this month</span>
-      </div>
-
-      <!-- Daily budget suggestion -->
-      <div class="card budget-card">
-        <p class="label">Suggested Daily Budget</p>
-        <h3 id="dailyBudgetAmount">₹0 / day</h3>
-        <p class="hint-text" id="dailyBudgetHint">for the rest of this month</p>
-      </div>
-
       <div class="card carryforward-card hidden" id="carryForwardCard">
         <p class="label">Carried forward from last month</p>
         <h3 id="carryForwardDisplay">₹0</h3>
       </div>
 
-      <div class="card savings-card">
+      <!-- Daily budget: user-set, not auto-computed -->
+      <div class="card budget-card">
         <div class="row-between">
-          <p class="label">Savings Goal</p>
-          <button id="editSavingsBtn" class="link-btn">Edit</button>
+          <p class="label">Daily Budget</p>
+          <button id="editBudgetBtn" class="link-btn">Edit</button>
         </div>
-        <div class="progress-bar"><div id="savingsProgressFill" class="progress-fill"></div></div>
-        <p class="savings-text"><span id="savingsCurrent">₹0</span> saved of <span id="savingsTarget">₹0</span> goal</p>
+        <h3 id="dailyBudgetAmount">₹0 / day</h3>
+        <p class="hint-text">Averaging <strong id="avgDailySpend">₹0</strong>/day so far this month</p>
+        <p id="statusText" class="status-text">Set a daily budget to track your pace</p>
+        <p id="overspendWarning" class="warning-text hidden"></p>
       </div>
 
       <div class="card">
         <div class="row-between">
           <p class="label">Recent Expenses</p>
-          <button class="link-btn" data-nav="insights">View all →</button>
+          <button class="link-btn" data-nav="history">View all →</button>
         </div>
         <ul id="recentExpenseList" class="expense-list"></ul>
         <p id="noExpensesMsg" class="empty-msg hidden">No expenses yet. Tap + to add one!</p>
@@ -103,6 +88,9 @@
           <input type="number" id="amountInput" placeholder="0" inputmode="decimal" min="0" step="0.01" />
         </div>
 
+        <p class="label">Date</p>
+        <input type="date" id="expenseDateInput" class="date-input" />
+
         <div id="recentCatRow" class="recent-cat-row hidden">
           <p class="label">Recently Used</p>
           <div id="recentCatChips" class="chip-row"></div>
@@ -117,16 +105,16 @@
         <button id="addExpenseBtn" class="btn-primary">Add Expense</button>
       </div>
 
-      <div class="card">
-        <p class="label">Added Today</p>
-        <ul id="todayExpenseList" class="expense-list"></ul>
-        <p id="noTodayMsg" class="empty-msg hidden">Nothing added today yet.</p>
-      </div>
-
     </section>
 
-    <!-- ============ INSIGHTS ============ -->
-    <section id="screen-insights" class="screen">
+    <!-- ============ HISTORY (month-wise) ============ -->
+    <section id="screen-history" class="screen">
+
+      <div class="card month-switcher">
+        <button id="prevMonthBtn" class="icon-btn" aria-label="Previous month">‹</button>
+        <h3 id="historyMonthLabel">Month</h3>
+        <button id="nextMonthBtn" class="icon-btn" aria-label="Next month">›</button>
+      </div>
 
       <div class="card overview-grid">
         <div><p class="label">Salary</p><h3 id="sumSalary">₹0</h3></div>
@@ -135,26 +123,10 @@
         <div><p class="label">Carried Fwd</p><h3 id="sumCarry">₹0</h3></div>
       </div>
 
-      <div class="card comparison-card">
-        <p class="label">This Month vs Last Month</p>
-        <div class="comparison-row">
-          <div class="comparison-col">
-            <p class="hint-text">This month</p>
-            <h3 id="compThisMonth">₹0</h3>
-          </div>
-          <div class="comparison-col">
-            <p class="hint-text">Last month</p>
-            <h3 id="compLastMonth">₹0</h3>
-          </div>
-        </div>
+      <div class="card">
+        <p class="label">vs Previous Month</p>
         <p id="comparisonDelta" class="comparison-delta">—</p>
-      </div>
-
-      <div class="card forecast-card">
-        <p class="label">End-of-Month Forecast</p>
-        <h3 id="forecastBalance">₹0</h3>
         <p class="hint-text">Top category: <strong id="topCategoryText">—</strong></p>
-        <p id="overspendWarning" class="warning-text hidden"></p>
       </div>
 
       <div class="card">
@@ -170,13 +142,45 @@
       </div>
 
       <div class="card">
-        <p class="label">All Expenses This Month</p>
+        <p class="label">All Expenses</p>
         <ul id="allExpenseList" class="expense-list"></ul>
         <p id="noAllMsg" class="empty-msg hidden">No expenses recorded yet.</p>
       </div>
 
+    </section>
+
+    <!-- ============ SAVINGS (independent from balance) ============ -->
+    <section id="screen-savings" class="screen">
+
+      <div class="card hero-card savings-hero">
+        <p class="label on-hero">Total Saved</p>
+        <h2 id="savingsTotalAmount" class="hero-amount" data-raw-value="0">₹0</h2>
+        <div class="progress-bar"><div id="savingsProgressFill" class="progress-fill"></div></div>
+        <p class="savings-text on-hero"><span id="savingsTargetDisplay">₹0</span> goal</p>
+        <button id="editSavingsTargetBtn" class="link-btn on-hero">Edit Goal →</button>
+      </div>
+
+      <button id="addSavingsBtn" class="btn-primary">+ Add to Savings</button>
+
       <div class="card">
-        <p class="label">Settings</p>
+        <p class="label">Savings Log</p>
+        <ul id="savingsList" class="expense-list"></ul>
+        <p id="noSavingsMsg" class="empty-msg hidden">No savings logged yet.</p>
+      </div>
+
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section id="screen-settings" class="screen">
+
+      <div class="card">
+        <p class="label">Categories</p>
+        <ul id="categoryManageList" class="expense-list"></ul>
+        <button id="addCategoryBtn" class="btn-secondary full-width">+ Add Category</button>
+      </div>
+
+      <div class="card">
+        <p class="label">Notifications</p>
         <div class="setting-row">
           <span>Daily reminder</span>
           <label class="switch">
@@ -195,13 +199,10 @@
             <span class="slider"></span>
           </label>
         </div>
-        <div class="setting-row">
-          <span>Dark mode</span>
-          <label class="switch">
-            <input type="checkbox" id="darkModeToggle" />
-            <span class="slider"></span>
-          </label>
-        </div>
+      </div>
+
+      <div class="card">
+        <p class="label">Data</p>
         <button id="clearDataBtn" class="btn-danger">Reset All Data</button>
       </div>
 
@@ -214,17 +215,23 @@
     <button class="nav-btn active" data-nav="home">
       <span class="nav-icon">🏠</span><span>Home</span>
     </button>
-    <button class="nav-btn nav-btn-fab" data-nav="add" aria-label="Add expense">
-      <span class="nav-icon-fab">+</span>
+    <button class="nav-btn" data-nav="add">
+      <span class="nav-icon nav-icon-add">+</span><span>Add</span>
     </button>
-    <button class="nav-btn" data-nav="insights">
-      <span class="nav-icon">📊</span><span>Insights</span>
+    <button class="nav-btn" data-nav="history">
+      <span class="nav-icon">📅</span><span>History</span>
+    </button>
+    <button class="nav-btn" data-nav="savings">
+      <span class="nav-icon">💰</span><span>Savings</span>
+    </button>
+    <button class="nav-btn" data-nav="settings">
+      <span class="nav-icon">⚙️</span><span>Settings</span>
     </button>
   </nav>
 
   <div id="toast" class="toast"></div>
 
-  <!-- Generic modal used for editing salary / savings target -->
+  <!-- Generic numeric modal — used for editing salary / daily budget / savings goal / savings entries -->
   <div id="modalOverlay" class="modal-overlay hidden">
     <div class="modal">
       <h3 id="modalTitle">Title</h3>
@@ -235,6 +242,19 @@
       <div class="modal-actions">
         <button id="modalCancel" class="btn-secondary">Cancel</button>
         <button id="modalConfirm" class="btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add-category modal -->
+  <div id="categoryModalOverlay" class="modal-overlay hidden">
+    <div class="modal">
+      <h3>Add Category</h3>
+      <input type="text" id="categoryNameInput" class="text-input" placeholder="Category name e.g. Pets" maxlength="16" />
+      <input type="text" id="categoryEmojiInput" class="text-input" placeholder="Emoji e.g. 🐶" maxlength="4" />
+      <div class="modal-actions">
+        <button id="categoryModalCancel" class="btn-secondary">Cancel</button>
+        <button id="categoryModalConfirm" class="btn-primary">Add</button>
       </div>
     </div>
   </div>

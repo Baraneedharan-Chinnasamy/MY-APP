@@ -3,7 +3,7 @@
    Bump CACHE_NAME whenever you change any cached file to force an update.
 ===================================================================== */
 
-const CACHE_NAME = "finance-assistant-v2";
+const CACHE_NAME = "finance-assistant-v3";
 const APP_SHELL = [
   "./",
   "./index.html",

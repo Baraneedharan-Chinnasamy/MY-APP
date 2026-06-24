@@ -7,7 +7,7 @@
 const CURRENCY = "₹";
 const STORAGE_KEY = "expenseTrackerData";
 
-const CATEGORIES = [
+const BUILTIN_CATEGORIES = [
   { id: "food", name: "Food", emoji: "🍔", color: "#5b5bf6" },
   { id: "travel", name: "Travel", emoji: "🚗", color: "#22c1c3" },
   { id: "rent", name: "Rent", emoji: "🏠", color: "#f59e0b" },
@@ -18,6 +18,8 @@ const CATEGORIES = [
   { id: "other", name: "Other", emoji: "📦", color: "#6b7090" },
 ];
 
+const CUSTOM_CATEGORY_COLORS = ["#ff3b3b", "#22c1c3", "#f59e0b", "#8b5cf6", "#3b82f6", "#ec4899"];
+
 /* ---------------------------------------------------------------------
    DATA LAYER — everything reads/writes through here
 --------------------------------------------------------------------- */
@@ -26,14 +28,16 @@ function defaultData() {
   return {
     months: {},
     currentMonth: null,
+    customCategories: [],
     recentCategories: [],
+    dailyBudget: 0,
+    savings: { target: 0, entries: [] },
     settings: {
       reminderEnabled: false,
       reminderTime: "20:00",
       lastReminderDate: null,
       overspendWarningsEnabled: true,
       lastOverspendWarningDate: null,
-      theme: "light",
     },
   };
 }
@@ -46,6 +50,7 @@ function loadData() {
     return {
       ...defaultData(),
       ...parsed,
+      savings: { ...defaultData().savings, ...parsed.savings },
       settings: { ...defaultData().settings, ...parsed.settings },
     };
   } catch (e) {
@@ -80,8 +85,12 @@ function sumExpenses(expenses) {
   return expenses.reduce((sum, e) => sum + e.amount, 0);
 }
 
-// Detects month change and rolls the previous balance forward.
-// This is what makes the "monthly reset" automatic — it runs every time the app opens.
+function getSortedMonthKeys() {
+  return Object.keys(state.months).sort();
+}
+
+// Detects month change and rolls the leftover balance forward automatically.
+// Salary itself is never auto-filled — the user enters it fresh every month.
 function ensureCurrentMonth() {
   const key = getMonthKey(new Date());
   if (state.months[key]) {
@@ -93,8 +102,7 @@ function ensureCurrentMonth() {
   const prevRemaining = prev ? prev.salary + prev.carryForward - sumExpenses(prev.expenses) : 0;
 
   state.months[key] = {
-    salary: prev ? prev.salary : 0,
-    savingsTarget: prev ? prev.savingsTarget : 0,
+    salary: 0,
     carryForward: prev ? prevRemaining : 0,
     expenses: [],
   };
@@ -111,6 +119,18 @@ function trackRecentCategory(id) {
   saveData();
 }
 
+function getAllCategories() {
+  return [...BUILTIN_CATEGORIES, ...state.customCategories];
+}
+
+function categoryById(id) {
+  return getAllCategories().find((c) => c.id === id) || { name: "Other", emoji: "📦", color: "#6b7090" };
+}
+
+function getSavingsTotal() {
+  return state.savings.entries.reduce((sum, e) => sum + e.amount, 0);
+}
+
 /* ---------------------------------------------------------------------
    FORMATTING HELPERS
 --------------------------------------------------------------------- */
@@ -124,18 +144,13 @@ function formatDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function categoryById(id) {
-  return CATEGORIES.find((c) => c.id === id) || { name: "Other", emoji: "📦", color: "#6b7090" };
-}
-
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str;
   return div.innerHTML;
 }
 
-// Animated count-up for headline numbers — gives the "premium" feel the
-// rest of the UI is going for without needing any extra library.
+// Animated count-up for headline numbers.
 function animateNumber(el, toValue) {
   const fromValue = parseFloat(el.dataset.rawValue || "0");
   const duration = 500;
@@ -153,51 +168,31 @@ function animateNumber(el, toValue) {
 }
 
 /* ---------------------------------------------------------------------
-   INSIGHTS ENGINE — all derived numbers used by Home + Insights screens
+   STATUS ENGINE — Home screen pace/overspend tracking (current month only)
 --------------------------------------------------------------------- */
 
-function computeInsights() {
+function computeStatus() {
   const month = getCurrentMonthData();
   const totalSpent = sumExpenses(month.expenses);
   const remaining = month.salary + month.carryForward - totalSpent;
 
   const now = new Date();
   const daysInMonth = getDaysInMonth(state.currentMonth);
-  const isRealCurrentMonth = state.currentMonth === getMonthKey(now);
-  const daysPassed = isRealCurrentMonth ? now.getDate() : daysInMonth;
+  const daysPassed = now.getDate();
   const daysLeft = Math.max(0, daysInMonth - daysPassed);
   const avgDailySpend = daysPassed > 0 ? totalSpent / daysPassed : 0;
+  const budget = state.dailyBudget;
 
-  // How much can still be spent per day and still hit the savings goal.
-  const dailyBudget = daysLeft > 0
-    ? Math.max(0, (remaining - month.savingsTarget) / daysLeft)
-    : Math.max(0, remaining - month.savingsTarget);
-
-  const idealDailyPace = daysInMonth > 0
-    ? Math.max(0, (month.salary + month.carryForward - month.savingsTarget) / daysInMonth)
-    : 0;
-
-  let message, messageLevel, icon;
-  if (month.salary <= 0) {
-    message = "Add your monthly salary to unlock personalized insights";
-    messageLevel = "info";
-    icon = "💡";
-  } else if (avgDailySpend > idealDailyPace * 1.15) {
-    message = "You are spending faster than usual";
-    messageLevel = "warn";
-    icon = "⚠️";
-  } else if (avgDailySpend < idealDailyPace * 0.85) {
-    message = "Great pace! You're well under budget";
-    messageLevel = "good";
-    icon = "🎉";
+  let message;
+  if (!budget) {
+    message = "Set a daily budget to track your pace";
+  } else if (avgDailySpend > budget * 1.1) {
+    message = "Spending faster than your daily budget";
+  } else if (avgDailySpend < budget * 0.9) {
+    message = "Comfortably under your daily budget";
   } else {
-    message = "You are on track this month";
-    messageLevel = "good";
-    icon = "✅";
+    message = "Right on pace with your daily budget";
   }
-
-  // Project forward at the current average daily pace.
-  const projectedEndBalance = remaining - avgDailySpend * daysLeft;
 
   let overspendWarningDays = null;
   if (remaining <= 0 && totalSpent > 0) {
@@ -206,6 +201,16 @@ function computeInsights() {
     const daysUntilZero = remaining / avgDailySpend;
     if (daysUntilZero < daysLeft) overspendWarningDays = Math.max(1, Math.round(daysUntilZero));
   }
+
+  return { totalSpent, remaining, avgDailySpend, daysLeft, daysPassed, daysInMonth, budget, message, overspendWarningDays };
+}
+
+// Stats for ANY month — powers the History tab's month browser.
+function computeMonthStats(monthKey) {
+  const month = state.months[monthKey];
+  const totalSpent = sumExpenses(month.expenses);
+  const remaining = month.salary + month.carryForward - totalSpent;
+  const daysInMonth = getDaysInMonth(monthKey);
 
   const categoryTotals = {};
   month.expenses.forEach((e) => {
@@ -227,30 +232,10 @@ function computeInsights() {
     if (day >= 1 && day <= daysInMonth) dailyTotals[day - 1] += e.amount;
   });
 
-  const prevMonth = state.months[getPreviousMonthKey(state.currentMonth)];
-  const lastMonthTotal = prevMonth ? sumExpenses(prevMonth.expenses) : null;
+  const prevMonth = state.months[getPreviousMonthKey(monthKey)];
+  const prevTotal = prevMonth ? sumExpenses(prevMonth.expenses) : null;
 
-  return {
-    totalSpent, remaining, avgDailySpend, dailyBudget, daysLeft, daysPassed, daysInMonth,
-    message, messageLevel, icon, overspendWarningDays, projectedEndBalance,
-    categoryTotals, topCategoryId, topCategoryAmount, dailyTotals, lastMonthTotal,
-  };
-}
-
-/* ---------------------------------------------------------------------
-   THEME (light / dark)
---------------------------------------------------------------------- */
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  document.getElementById("themeToggleBtn").textContent = theme === "dark" ? "☀️" : "🌙";
-}
-
-function toggleTheme() {
-  state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
-  saveData();
-  applyTheme(state.settings.theme);
-  renderInsights(); // re-draw charts with theme-correct colors
+  return { month, totalSpent, remaining, daysInMonth, categoryTotals, topCategoryId, topCategoryAmount, dailyTotals, prevTotal };
 }
 
 /* ---------------------------------------------------------------------
@@ -258,10 +243,10 @@ function toggleTheme() {
 --------------------------------------------------------------------- */
 
 let state = loadData();
-let selectedCategory = CATEGORIES[0].id;
+let selectedCategory = BUILTIN_CATEGORIES[0].id;
+let historyMonthKey = null;
 
 ensureCurrentMonth();
-applyTheme(state.settings.theme);
 
 /* ---------------------------------------------------------------------
    NAVIGATION
@@ -270,7 +255,9 @@ applyTheme(state.settings.theme);
 const screens = {
   home: document.getElementById("screen-home"),
   add: document.getElementById("screen-add"),
-  insights: document.getElementById("screen-insights"),
+  history: document.getElementById("screen-history"),
+  savings: document.getElementById("screen-savings"),
+  settings: document.getElementById("screen-settings"),
 };
 const navButtons = document.querySelectorAll(".nav-btn");
 
@@ -279,14 +266,14 @@ function switchTab(tab) {
   navButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.nav === tab));
   if (tab === "home") renderHome();
   if (tab === "add") renderAddScreen();
-  if (tab === "insights") renderInsights();
+  if (tab === "history") { historyMonthKey = state.currentMonth; renderHistory(); }
+  if (tab === "savings") renderSavings();
+  if (tab === "settings") renderSettings();
 }
 
 document.querySelectorAll("[data-nav]").forEach((el) => {
   el.addEventListener("click", () => switchTab(el.dataset.nav));
 });
-
-document.getElementById("themeToggleBtn").addEventListener("click", toggleTheme);
 
 /* ---------------------------------------------------------------------
    TOAST
@@ -302,7 +289,7 @@ function showToast(message) {
 }
 
 /* ---------------------------------------------------------------------
-   MODAL (used for editing salary & savings target)
+   GENERIC NUMERIC MODAL (salary / daily budget / savings goal / savings entry)
 --------------------------------------------------------------------- */
 
 const modalOverlay = document.getElementById("modalOverlay");
@@ -324,9 +311,7 @@ function closeModal() {
 }
 
 document.getElementById("modalCancel").addEventListener("click", closeModal);
-modalOverlay.addEventListener("click", (e) => {
-  if (e.target === modalOverlay) closeModal();
-});
+modalOverlay.addEventListener("click", (e) => { if (e.target === modalOverlay) closeModal(); });
 document.getElementById("modalConfirm").addEventListener("click", () => {
   const value = parseFloat(modalInput.value);
   if (isNaN(value) || value < 0) {
@@ -347,15 +332,84 @@ document.getElementById("editSalaryBtn").addEventListener("click", () => {
   });
 });
 
-document.getElementById("editSavingsBtn").addEventListener("click", () => {
-  const month = getCurrentMonthData();
-  openModal("Set Savings Target", month.savingsTarget, (value) => {
-    month.savingsTarget = value;
+document.getElementById("editBudgetBtn").addEventListener("click", () => {
+  openModal("Set Daily Budget", state.dailyBudget, (value) => {
+    state.dailyBudget = value;
     saveData();
     renderHome();
-    showToast("Savings target updated");
+    showToast("Daily budget updated");
   });
 });
+
+document.getElementById("editSavingsTargetBtn").addEventListener("click", () => {
+  openModal("Set Savings Goal", state.savings.target, (value) => {
+    state.savings.target = value;
+    saveData();
+    renderSavings();
+    showToast("Savings goal updated");
+  });
+});
+
+document.getElementById("addSavingsBtn").addEventListener("click", () => {
+  openModal("Add to Savings", "", (value) => {
+    if (value <= 0) { showToast("Enter an amount greater than 0"); return; }
+    state.savings.entries.push({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      amount: value,
+      date: formatDateKey(new Date()),
+      timestamp: Date.now(),
+    });
+    saveData();
+    renderSavings();
+    showToast("Added to savings 🎉");
+  });
+});
+
+/* ---------------------------------------------------------------------
+   ADD-CATEGORY MODAL
+--------------------------------------------------------------------- */
+
+const categoryModalOverlay = document.getElementById("categoryModalOverlay");
+const categoryNameInput = document.getElementById("categoryNameInput");
+const categoryEmojiInput = document.getElementById("categoryEmojiInput");
+
+function openCategoryModal() {
+  categoryNameInput.value = "";
+  categoryEmojiInput.value = "";
+  categoryModalOverlay.classList.remove("hidden");
+  setTimeout(() => categoryNameInput.focus(), 50);
+}
+function closeCategoryModal() { categoryModalOverlay.classList.add("hidden"); }
+
+document.getElementById("addCategoryBtn").addEventListener("click", openCategoryModal);
+document.getElementById("categoryModalCancel").addEventListener("click", closeCategoryModal);
+categoryModalOverlay.addEventListener("click", (e) => { if (e.target === categoryModalOverlay) closeCategoryModal(); });
+
+document.getElementById("categoryModalConfirm").addEventListener("click", () => {
+  const name = categoryNameInput.value.trim();
+  if (!name) { showToast("Enter a category name"); return; }
+  const emoji = categoryEmojiInput.value.trim() || "📌";
+  const id = "custom-" + Date.now().toString(36);
+  const color = CUSTOM_CATEGORY_COLORS[state.customCategories.length % CUSTOM_CATEGORY_COLORS.length];
+  state.customCategories.push({ id, name, emoji, color });
+  saveData();
+  selectedCategory = id;
+  closeCategoryModal();
+  renderAddScreen();
+  renderSettings();
+  showToast("Category added");
+});
+
+function deleteCustomCategory(id) {
+  if (!confirm("Delete this category?")) return;
+  state.customCategories = state.customCategories.filter((c) => c.id !== id);
+  state.recentCategories = state.recentCategories.filter((c) => c !== id);
+  if (selectedCategory === id) selectedCategory = BUILTIN_CATEGORIES[0].id;
+  saveData();
+  renderSettings();
+  renderAddScreen();
+  showToast("Category deleted");
+}
 
 /* ---------------------------------------------------------------------
    RENDER: HOME SCREEN
@@ -365,11 +419,11 @@ function renderHome() {
   document.getElementById("monthTitle").textContent = getMonthLabel(state.currentMonth);
 
   const month = getCurrentMonthData();
-  const insights = computeInsights();
+  const status = computeStatus();
 
-  animateNumber(document.getElementById("remainingBalance"), insights.remaining);
+  animateNumber(document.getElementById("remainingBalance"), status.remaining);
   document.getElementById("salaryDisplay").textContent = formatMoney(month.salary);
-  document.getElementById("totalExpenseDisplay").textContent = formatMoney(insights.totalSpent);
+  document.getElementById("totalExpenseDisplay").textContent = formatMoney(status.totalSpent);
 
   const carryCard = document.getElementById("carryForwardCard");
   if (month.carryForward !== 0) {
@@ -380,43 +434,37 @@ function renderHome() {
     carryCard.classList.add("hidden");
   }
 
-  const saved = Math.max(0, insights.remaining);
-  const target = month.savingsTarget;
-  const pct = target > 0 ? Math.min(100, (saved / target) * 100) : 0;
-  document.getElementById("savingsProgressFill").style.width = `${pct}%`;
-  document.getElementById("savingsCurrent").textContent = formatMoney(saved);
-  document.getElementById("savingsTarget").textContent = formatMoney(target);
+  document.getElementById("dailyBudgetAmount").textContent = `${formatMoney(status.budget)} / day`;
+  document.getElementById("avgDailySpend").textContent = formatMoney(status.avgDailySpend);
+  document.getElementById("statusText").textContent = status.message;
 
-  // Smart insight banner
-  const banner = document.getElementById("insightBanner");
-  banner.classList.remove("warn", "danger");
-  if (insights.messageLevel === "warn") banner.classList.add("warn");
-  document.getElementById("insightIcon").textContent = insights.icon;
-  document.getElementById("insightText").textContent = insights.message;
-
-  // Daily budget suggestion
-  document.getElementById("dailyBudgetAmount").textContent = `${formatMoney(insights.dailyBudget)} / day`;
-  document.getElementById("dailyBudgetHint").textContent = insights.daysLeft > 0
-    ? `for the remaining ${insights.daysLeft} day${insights.daysLeft === 1 ? "" : "s"} of this month`
-    : "this is the last day of the month";
+  const warningEl = document.getElementById("overspendWarning");
+  if (status.overspendWarningDays !== null) {
+    warningEl.classList.remove("hidden");
+    warningEl.textContent = status.overspendWarningDays === 0
+      ? "⚠️ You have already used up this month's balance"
+      : `⚠️ You may run out of balance in ${status.overspendWarningDays} day${status.overspendWarningDays === 1 ? "" : "s"}`;
+  } else {
+    warningEl.classList.add("hidden");
+  }
 
   const recent = [...month.expenses].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5);
-  renderExpenseList(document.getElementById("recentExpenseList"), recent, document.getElementById("noExpensesMsg"));
+  renderExpenseList(document.getElementById("recentExpenseList"), recent, document.getElementById("noExpensesMsg"), true);
 
   maybeShowNotifBanner();
 }
 
-function renderExpenseList(listEl, expenses, emptyMsgEl) {
+function renderExpenseList(listEl, expenses, emptyMsgEl, deletable) {
   listEl.innerHTML = "";
   if (expenses.length === 0) {
     emptyMsgEl.classList.remove("hidden");
     return;
   }
   emptyMsgEl.classList.add("hidden");
-  expenses.forEach((exp) => listEl.appendChild(buildExpenseRow(exp)));
+  expenses.forEach((exp) => listEl.appendChild(buildExpenseRow(exp, deletable)));
 }
 
-function buildExpenseRow(exp) {
+function buildExpenseRow(exp, deletable) {
   const cat = categoryById(exp.category);
   const li = document.createElement("li");
   li.className = "expense-item";
@@ -427,20 +475,21 @@ function buildExpenseRow(exp) {
       <p class="note-date">${exp.note ? escapeHtml(exp.note) + " · " : ""}${exp.date}</p>
     </div>
     <div class="expense-amount">-${formatMoney(exp.amount)}</div>
-    <button class="expense-delete" aria-label="Delete">✕</button>
+    ${deletable ? '<button class="expense-delete" aria-label="Delete">✕</button>' : ""}
   `;
-  li.querySelector(".expense-delete").addEventListener("click", () => deleteExpense(exp.id));
+  if (deletable) li.querySelector(".expense-delete").addEventListener("click", () => deleteExpense(exp.id, exp.date));
   return li;
 }
 
-function deleteExpense(id) {
+function deleteExpense(id, dateStr) {
   if (!confirm("Delete this expense?")) return;
-  const month = getCurrentMonthData();
+  const monthKey = dateStr.slice(0, 7);
+  const month = state.months[monthKey];
+  if (!month) return;
   month.expenses = month.expenses.filter((e) => e.id !== id);
   saveData();
   renderHome();
-  renderAddScreen();
-  renderInsights();
+  if (historyMonthKey) renderHistory();
   showToast("Expense deleted");
 }
 
@@ -448,15 +497,23 @@ function deleteExpense(id) {
    RENDER: ADD EXPENSE SCREEN
 --------------------------------------------------------------------- */
 
-const categoryGrid = document.getElementById("categoryGrid");
-CATEGORIES.forEach((cat) => {
-  const btn = document.createElement("button");
-  btn.className = "category-btn";
-  btn.dataset.id = cat.id;
-  btn.innerHTML = `<span class="emoji">${cat.emoji}</span><span class="name">${cat.name}</span>`;
-  btn.addEventListener("click", () => selectCategory(cat.id));
-  categoryGrid.appendChild(btn);
-});
+function buildCategoryGrid() {
+  const grid = document.getElementById("categoryGrid");
+  grid.innerHTML = "";
+  getAllCategories().forEach((cat) => {
+    const btn = document.createElement("button");
+    btn.className = "category-btn";
+    btn.dataset.id = cat.id;
+    btn.innerHTML = `<span class="emoji">${cat.emoji}</span><span class="name">${cat.name}</span>`;
+    btn.addEventListener("click", () => selectCategory(cat.id));
+    grid.appendChild(btn);
+  });
+  const addTile = document.createElement("button");
+  addTile.className = "category-btn category-btn-add";
+  addTile.innerHTML = `<span class="emoji">＋</span><span class="name">Add</span>`;
+  addTile.addEventListener("click", openCategoryModal);
+  grid.appendChild(addTile);
+}
 
 function selectCategory(id) {
   selectedCategory = id;
@@ -464,13 +521,16 @@ function selectCategory(id) {
 }
 
 function renderAddScreen() {
+  buildCategoryGrid();
   selectCategory(selectedCategory);
   renderRecentCategoryChips();
 
-  const month = getCurrentMonthData();
-  const todayKey = formatDateKey(new Date());
-  const todays = month.expenses.filter((e) => e.date === todayKey).sort((a, b) => b.timestamp - a.timestamp);
-  renderExpenseList(document.getElementById("todayExpenseList"), todays, document.getElementById("noTodayMsg"));
+  const dateInput = document.getElementById("expenseDateInput");
+  const todayStr = formatDateKey(new Date());
+  const [y, m] = state.currentMonth.split("-").map(Number);
+  dateInput.min = `${y}-${String(m).padStart(2, "0")}-01`;
+  dateInput.max = todayStr;
+  if (!dateInput.value) dateInput.value = todayStr;
 }
 
 function renderRecentCategoryChips() {
@@ -496,6 +556,7 @@ function renderRecentCategoryChips() {
 document.getElementById("addExpenseBtn").addEventListener("click", () => {
   const amountInput = document.getElementById("amountInput");
   const noteInput = document.getElementById("noteInput");
+  const dateInput = document.getElementById("expenseDateInput");
   const amount = parseFloat(amountInput.value);
 
   if (isNaN(amount) || amount <= 0) {
@@ -504,98 +565,92 @@ document.getElementById("addExpenseBtn").addEventListener("click", () => {
     return;
   }
 
-  const month = getCurrentMonthData();
-  const now = new Date();
-  month.expenses.push({
+  const dateStr = dateInput.value || formatDateKey(new Date());
+  const monthKey = dateStr.slice(0, 7);
+  const targetMonth = state.months[monthKey] || getCurrentMonthData();
+
+  targetMonth.expenses.push({
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     amount,
     category: selectedCategory,
     note: noteInput.value.trim(),
-    date: formatDateKey(now),
-    timestamp: now.getTime(),
+    date: dateStr,
+    timestamp: Date.now(),
   });
 
   trackRecentCategory(selectedCategory);
-
-  // Logging an expense counts as "today handled" — skip the reminder.
-  state.settings.lastReminderDate = formatDateKey(now);
+  state.settings.lastReminderDate = formatDateKey(new Date());
   saveData();
 
   amountInput.value = "";
   noteInput.value = "";
+  dateInput.value = formatDateKey(new Date());
 
   renderAddScreen();
   showToast("Expense added ✅");
 });
 
 /* ---------------------------------------------------------------------
-   RENDER: INSIGHTS SCREEN
+   RENDER: HISTORY SCREEN (month-wise browser)
 --------------------------------------------------------------------- */
 
-function renderInsights() {
-  const month = getCurrentMonthData();
-  const insights = computeInsights();
+document.getElementById("prevMonthBtn").addEventListener("click", () => {
+  const keys = getSortedMonthKeys();
+  const idx = keys.indexOf(historyMonthKey);
+  if (idx > 0) { historyMonthKey = keys[idx - 1]; renderHistory(); }
+});
+document.getElementById("nextMonthBtn").addEventListener("click", () => {
+  const keys = getSortedMonthKeys();
+  const idx = keys.indexOf(historyMonthKey);
+  if (idx >= 0 && idx < keys.length - 1) { historyMonthKey = keys[idx + 1]; renderHistory(); }
+});
 
-  document.getElementById("sumSalary").textContent = formatMoney(month.salary);
-  document.getElementById("sumSpent").textContent = formatMoney(insights.totalSpent);
-  document.getElementById("sumRemaining").textContent = formatMoney(insights.remaining);
-  document.getElementById("sumCarry").textContent = formatMoney(month.carryForward);
+function renderHistory() {
+  const keys = getSortedMonthKeys();
+  const idx = keys.indexOf(historyMonthKey);
+  document.getElementById("prevMonthBtn").disabled = idx <= 0;
+  document.getElementById("nextMonthBtn").disabled = idx === -1 || idx >= keys.length - 1;
+  document.getElementById("historyMonthLabel").textContent = getMonthLabel(historyMonthKey);
 
-  // Month-over-month comparison
-  document.getElementById("compThisMonth").textContent = formatMoney(insights.totalSpent);
+  const stats = computeMonthStats(historyMonthKey);
+
+  document.getElementById("sumSalary").textContent = formatMoney(stats.month.salary);
+  document.getElementById("sumSpent").textContent = formatMoney(stats.totalSpent);
+  document.getElementById("sumRemaining").textContent = formatMoney(stats.remaining);
+  document.getElementById("sumCarry").textContent = formatMoney(stats.month.carryForward);
+
   const deltaEl = document.getElementById("comparisonDelta");
-  if (insights.lastMonthTotal === null) {
-    document.getElementById("compLastMonth").textContent = "—";
-    deltaEl.textContent = "No data for last month yet";
+  if (stats.prevTotal === null) {
+    deltaEl.textContent = "No data for the previous month";
+    deltaEl.className = "comparison-delta";
+  } else if (stats.prevTotal === 0) {
+    deltaEl.textContent = stats.totalSpent > 0 ? "Spending started this month" : "No spending in either month";
     deltaEl.className = "comparison-delta";
   } else {
-    document.getElementById("compLastMonth").textContent = formatMoney(insights.lastMonthTotal);
-    if (insights.lastMonthTotal === 0) {
-      deltaEl.textContent = insights.totalSpent > 0 ? "Spending started this month" : "No spending in either month";
-      deltaEl.className = "comparison-delta";
-    } else {
-      const deltaPct = ((insights.totalSpent - insights.lastMonthTotal) / insights.lastMonthTotal) * 100;
-      const up = deltaPct >= 0;
-      deltaEl.textContent = `${up ? "▲" : "▼"} ${Math.abs(deltaPct).toFixed(0)}% ${up ? "more" : "less"} than last month`;
-      deltaEl.className = `comparison-delta ${up ? "up" : "down"}`;
-    }
+    const deltaPct = ((stats.totalSpent - stats.prevTotal) / stats.prevTotal) * 100;
+    const up = deltaPct >= 0;
+    deltaEl.textContent = `${up ? "▲" : "▼"} ${Math.abs(deltaPct).toFixed(0)}% ${up ? "more" : "less"} than previous month`;
+    deltaEl.className = `comparison-delta ${up ? "up" : "down"}`;
   }
 
-  // Forecast
-  document.getElementById("forecastBalance").textContent = formatMoney(insights.projectedEndBalance);
-  const topCat = insights.topCategoryId ? categoryById(insights.topCategoryId) : null;
+  const topCat = stats.topCategoryId ? categoryById(stats.topCategoryId) : null;
   document.getElementById("topCategoryText").textContent = topCat
-    ? `${topCat.emoji} ${topCat.name} (${formatMoney(insights.topCategoryAmount)})`
+    ? `${topCat.emoji} ${topCat.name} (${formatMoney(stats.topCategoryAmount)})`
     : "—";
 
-  const warningEl = document.getElementById("overspendWarning");
-  if (insights.overspendWarningDays !== null) {
-    warningEl.classList.remove("hidden");
-    warningEl.textContent = insights.overspendWarningDays === 0
-      ? "⚠️ You have already used up this month's balance"
-      : `⚠️ You may run out of balance in ${insights.overspendWarningDays} day${insights.overspendWarningDays === 1 ? "" : "s"}`;
-  } else {
-    warningEl.classList.add("hidden");
-  }
+  renderCategoryLegend(stats);
+  renderCharts(stats);
 
-  renderCategoryLegend(insights);
-  renderCharts(insights);
-
-  const all = [...month.expenses].sort((a, b) => b.timestamp - a.timestamp);
-  renderExpenseList(document.getElementById("allExpenseList"), all, document.getElementById("noAllMsg"));
-
-  document.getElementById("reminderToggle").checked = state.settings.reminderEnabled;
-  document.getElementById("reminderTime").value = state.settings.reminderTime;
-  document.getElementById("overspendToggle").checked = state.settings.overspendWarningsEnabled;
-  document.getElementById("darkModeToggle").checked = state.settings.theme === "dark";
+  const all = [...stats.month.expenses].sort((a, b) => b.timestamp - a.timestamp);
+  renderExpenseList(document.getElementById("allExpenseList"), all, document.getElementById("noAllMsg"), true);
 }
 
-function renderCategoryLegend(insights) {
+function renderCategoryLegend(stats) {
   const legend = document.getElementById("categoryLegend");
   const emptyMsg = document.getElementById("noBreakdownMsg");
   legend.innerHTML = "";
 
-  const entries = Object.entries(insights.categoryTotals).sort((a, b) => b[1] - a[1]);
+  const entries = Object.entries(stats.categoryTotals).sort((a, b) => b[1] - a[1]);
   if (entries.length === 0) {
     emptyMsg.classList.remove("hidden");
     return;
@@ -604,7 +659,7 @@ function renderCategoryLegend(insights) {
 
   entries.forEach(([id, amount]) => {
     const cat = categoryById(id);
-    const pct = (amount / insights.totalSpent) * 100;
+    const pct = (amount / stats.totalSpent) * 100;
     const row = document.createElement("div");
     row.className = "legend-row";
     row.innerHTML = `
@@ -622,14 +677,13 @@ function renderCategoryLegend(insights) {
 let pieChartInstance = null;
 let lineChartInstance = null;
 
-function renderCharts(insights) {
+function renderCharts(stats) {
   const pieWrap = document.getElementById("categoryPieWrap");
-  const lineWrap = document.getElementById("dailyLineWrap");
-  const entries = Object.entries(insights.categoryTotals).sort((a, b) => b[1] - a[1]);
+  const entries = Object.entries(stats.categoryTotals).sort((a, b) => b[1] - a[1]);
 
   const textColor = getComputedStyle(document.body).getPropertyValue("--text-light").trim();
   const gridColor = getComputedStyle(document.body).getPropertyValue("--border").trim();
-  const cardBg = getComputedStyle(document.body).getPropertyValue("--card-bg").trim();
+  const cardBg = getComputedStyle(document.body).getPropertyValue("--card-bg-solid").trim();
 
   if (pieChartInstance) { pieChartInstance.destroy(); pieChartInstance = null; }
   if (lineChartInstance) { lineChartInstance.destroy(); lineChartInstance = null; }
@@ -661,12 +715,12 @@ function renderCharts(insights) {
   lineChartInstance = new Chart(document.getElementById("dailyLineChart"), {
     type: "line",
     data: {
-      labels: insights.dailyTotals.map((_, i) => i + 1),
+      labels: stats.dailyTotals.map((_, i) => i + 1),
       datasets: [{
         label: "Spent",
-        data: insights.dailyTotals,
-        borderColor: "#5b5bf6",
-        backgroundColor: "rgba(91, 91, 246, 0.15)",
+        data: stats.dailyTotals,
+        borderColor: "#ff3b3b",
+        backgroundColor: "rgba(255, 59, 59, 0.15)",
         tension: 0.35,
         fill: true,
         pointRadius: 0,
@@ -685,32 +739,86 @@ function renderCharts(insights) {
 }
 
 /* ---------------------------------------------------------------------
-   SETTINGS
+   RENDER: SAVINGS SCREEN
 --------------------------------------------------------------------- */
 
+function renderSavings() {
+  const total = getSavingsTotal();
+  animateNumber(document.getElementById("savingsTotalAmount"), total);
+  document.getElementById("savingsTargetDisplay").textContent = formatMoney(state.savings.target);
+
+  const pct = state.savings.target > 0 ? Math.min(100, (total / state.savings.target) * 100) : 0;
+  document.getElementById("savingsProgressFill").style.width = `${pct}%`;
+
+  const sorted = [...state.savings.entries].sort((a, b) => b.timestamp - a.timestamp);
+  const listEl = document.getElementById("savingsList");
+  const emptyEl = document.getElementById("noSavingsMsg");
+  listEl.innerHTML = "";
+  if (sorted.length === 0) {
+    emptyEl.classList.remove("hidden");
+  } else {
+    emptyEl.classList.add("hidden");
+    sorted.forEach((entry) => {
+      const li = document.createElement("li");
+      li.className = "expense-item";
+      li.innerHTML = `
+        <div class="expense-icon">💰</div>
+        <div class="expense-info">
+          <p class="cat-name">Savings deposit</p>
+          <p class="note-date">${entry.date}</p>
+        </div>
+        <div class="expense-amount" style="color:var(--green)">+${formatMoney(entry.amount)}</div>
+        <button class="expense-delete" aria-label="Delete">✕</button>
+      `;
+      li.querySelector(".expense-delete").addEventListener("click", () => {
+        if (!confirm("Delete this savings entry?")) return;
+        state.savings.entries = state.savings.entries.filter((e) => e.id !== entry.id);
+        saveData();
+        renderSavings();
+        showToast("Entry deleted");
+      });
+      listEl.appendChild(li);
+    });
+  }
+}
+
+/* ---------------------------------------------------------------------
+   RENDER: SETTINGS SCREEN
+--------------------------------------------------------------------- */
+
+function renderSettings() {
+  const listEl = document.getElementById("categoryManageList");
+  listEl.innerHTML = "";
+  state.customCategories.forEach((cat) => {
+    const li = document.createElement("li");
+    li.className = "expense-item";
+    li.innerHTML = `
+      <div class="expense-icon">${cat.emoji}</div>
+      <div class="expense-info"><p class="cat-name">${escapeHtml(cat.name)}</p></div>
+      <button class="expense-delete" aria-label="Delete">✕</button>
+    `;
+    li.querySelector(".expense-delete").addEventListener("click", () => deleteCustomCategory(cat.id));
+    listEl.appendChild(li);
+  });
+  if (state.customCategories.length === 0) {
+    const p = document.createElement("p");
+    p.className = "empty-msg";
+    p.textContent = "No custom categories yet. The 8 default categories are always available.";
+    listEl.appendChild(p);
+  }
+
+  document.getElementById("reminderToggle").checked = state.settings.reminderEnabled;
+  document.getElementById("reminderTime").value = state.settings.reminderTime;
+  document.getElementById("overspendToggle").checked = state.settings.overspendWarningsEnabled;
+}
+
 document.getElementById("clearDataBtn").addEventListener("click", () => {
-  if (!confirm("This will permanently delete all your expense data. Continue?")) return;
+  if (!confirm("This will permanently delete all your data. Continue?")) return;
   localStorage.removeItem(STORAGE_KEY);
   state = defaultData();
   ensureCurrentMonth();
-  applyTheme(state.settings.theme);
   switchTab("home");
   showToast("All data has been reset");
-});
-
-document.getElementById("darkModeToggle").addEventListener("change", toggleTheme);
-
-document.getElementById("overspendToggle").addEventListener("change", async (e) => {
-  if (e.target.checked && Notification.permission !== "granted") {
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") {
-      e.target.checked = false;
-      showToast("Permission denied — enable notifications in browser settings");
-      return;
-    }
-  }
-  state.settings.overspendWarningsEnabled = e.target.checked;
-  saveData();
 });
 
 /* ---------------------------------------------------------------------
@@ -767,6 +875,19 @@ document.getElementById("reminderTime").addEventListener("change", (e) => {
   saveData();
 });
 
+document.getElementById("overspendToggle").addEventListener("change", async (e) => {
+  if (e.target.checked && Notification.permission !== "granted") {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      e.target.checked = false;
+      showToast("Permission denied — enable notifications in browser settings");
+      return;
+    }
+  }
+  state.settings.overspendWarningsEnabled = e.target.checked;
+  saveData();
+});
+
 function showNotification(title, body) {
   const options = { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png" };
   if (navigator.serviceWorker) {
@@ -801,11 +922,11 @@ function checkOverspendWarning() {
   const todayKey = formatDateKey(new Date());
   if (state.settings.lastOverspendWarningDate === todayKey) return;
 
-  const insights = computeInsights();
-  if (insights.overspendWarningDays !== null) {
-    const body = insights.overspendWarningDays === 0
+  const status = computeStatus();
+  if (status.overspendWarningDays !== null) {
+    const body = status.overspendWarningDays === 0
       ? "You've already used up this month's balance."
-      : `At your current pace, you may run out of balance in ${insights.overspendWarningDays} day(s).`;
+      : `At your current pace, you may run out of balance in ${status.overspendWarningDays} day(s).`;
     showNotification("⚠️ Overspending alert", body);
     state.settings.lastOverspendWarningDate = todayKey;
     saveData();
@@ -834,7 +955,5 @@ if ("serviceWorker" in navigator) {
 --------------------------------------------------------------------- */
 
 renderHome();
-renderAddScreen();
-renderInsights();
 checkReminder();
 checkOverspendWarning();
