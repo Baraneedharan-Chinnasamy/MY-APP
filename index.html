@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0" />
+<title>Expense Tracker</title>
+
+<!-- PWA setup -->
+<meta name="theme-color" content="#6c5ce7" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Expenses" />
+
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="topbar-content">
+      <p class="topbar-sub">Hi there 👋</p>
+      <h1 id="monthTitle">Month</h1>
+    </div>
+  </header>
+
+  <main id="screens">
+
+    <!-- ============ HOME ============ -->
+    <section id="screen-home" class="screen active">
+
+      <div id="notifBanner" class="notif-banner hidden">
+        <span>🔔 Get a daily reminder to log your expenses</span>
+        <div class="notif-banner-actions">
+          <button id="enableNotifBtn" class="btn-small">Enable</button>
+          <button id="dismissNotifBtn" class="btn-small ghost" aria-label="Dismiss">✕</button>
+        </div>
+      </div>
+
+      <div class="card balance-card">
+        <p class="label">Remaining Balance</p>
+        <h2 id="remainingBalance">₹0</h2>
+        <div class="balance-sub">
+          <div><span class="dot income"></span>Salary <strong id="salaryDisplay">₹0</strong></div>
+          <div><span class="dot expense"></span>Spent <strong id="totalExpenseDisplay">₹0</strong></div>
+        </div>
+        <button id="editSalaryBtn" class="link-btn">Edit Monthly Salary →</button>
+      </div>
+
+      <div class="card carryforward-card hidden" id="carryForwardCard">
+        <p class="label">Carried forward from last month</p>
+        <h3 id="carryForwardDisplay">₹0</h3>
+      </div>
+
+      <div class="card savings-card">
+        <div class="row-between">
+          <p class="label">Savings Goal</p>
+          <button id="editSavingsBtn" class="link-btn">Edit</button>
+        </div>
+        <div class="progress-bar"><div id="savingsProgressFill" class="progress-fill"></div></div>
+        <p class="savings-text"><span id="savingsCurrent">₹0</span> saved of <span id="savingsTarget">₹0</span> goal</p>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <p class="label">Recent Expenses</p>
+          <button class="link-btn" data-nav="summary">View all →</button>
+        </div>
+        <ul id="recentExpenseList" class="expense-list"></ul>
+        <p id="noExpensesMsg" class="empty-msg hidden">No expenses yet. Tap + to add one!</p>
+      </div>
+
+    </section>
+
+    <!-- ============ ADD EXPENSE ============ -->
+    <section id="screen-add" class="screen">
+
+      <div class="card">
+        <p class="label">Amount</p>
+        <div class="amount-input-wrap">
+          <span class="currency-sign">₹</span>
+          <input type="number" id="amountInput" placeholder="0" inputmode="decimal" min="0" step="0.01" />
+        </div>
+
+        <p class="label">Category</p>
+        <div id="categoryGrid" class="category-grid"></div>
+
+        <p class="label">Note (optional)</p>
+        <input type="text" id="noteInput" placeholder="e.g. Lunch with friends" maxlength="40" />
+
+        <button id="addExpenseBtn" class="btn-primary">Add Expense</button>
+      </div>
+
+      <div class="card">
+        <p class="label">Added Today</p>
+        <ul id="todayExpenseList" class="expense-list"></ul>
+        <p id="noTodayMsg" class="empty-msg hidden">Nothing added today yet.</p>
+      </div>
+
+    </section>
+
+    <!-- ============ SUMMARY ============ -->
+    <section id="screen-summary" class="screen">
+
+      <div class="card overview-grid">
+        <div><p class="label">Salary</p><h3 id="sumSalary">₹0</h3></div>
+        <div><p class="label">Spent</p><h3 id="sumSpent">₹0</h3></div>
+        <div><p class="label">Remaining</p><h3 id="sumRemaining">₹0</h3></div>
+        <div><p class="label">Carried Fwd</p><h3 id="sumCarry">₹0</h3></div>
+      </div>
+
+      <div class="card">
+        <p class="label">Spending by Category</p>
+        <div id="categoryBreakdown" class="category-breakdown"></div>
+        <p id="noBreakdownMsg" class="empty-msg hidden">No expenses to break down yet.</p>
+      </div>
+
+      <div class="card">
+        <p class="label">All Expenses This Month</p>
+        <ul id="allExpenseList" class="expense-list"></ul>
+        <p id="noAllMsg" class="empty-msg hidden">No expenses recorded yet.</p>
+      </div>
+
+      <div class="card">
+        <p class="label">Settings</p>
+        <div class="setting-row">
+          <span>Daily reminder</span>
+          <label class="switch">
+            <input type="checkbox" id="reminderToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <span>Reminder time</span>
+          <input type="time" id="reminderTime" />
+        </div>
+        <button id="clearDataBtn" class="btn-danger">Reset All Data</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Bottom nav -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-nav="home">
+      <span class="nav-icon">🏠</span><span>Home</span>
+    </button>
+    <button class="nav-btn nav-btn-fab" data-nav="add" aria-label="Add expense">
+      <span class="nav-icon-fab">+</span>
+    </button>
+    <button class="nav-btn" data-nav="summary">
+      <span class="nav-icon">📊</span><span>Summary</span>
+    </button>
+  </nav>
+
+  <div id="toast" class="toast"></div>
+
+  <!-- Generic modal used for editing salary / savings target -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 id="modalTitle">Title</h3>
+      <div class="amount-input-wrap">
+        <span class="currency-sign">₹</span>
+        <input type="number" id="modalInput" placeholder="0" inputmode="decimal" min="0" step="0.01" />
+      </div>
+      <div class="modal-actions">
+        <button id="modalCancel" class="btn-secondary">Cancel</button>
+        <button id="modalConfirm" class="btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
