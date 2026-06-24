@@ -3,7 +3,7 @@
    Bump CACHE_NAME whenever you change any cached file to force an update.
 ===================================================================== */
 
-const CACHE_NAME = "expense-tracker-v1";
+const CACHE_NAME = "finance-assistant-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js",
 ];
 
 self.addEventListener("install", (event) => {

@@ -1,13 +1,13 @@
 {
-  "name": "Personal Expense Tracker",
-  "short_name": "Expenses",
-  "description": "Track your monthly salary, expenses, and savings goals — works fully offline.",
+  "name": "Personal Finance Assistant",
+  "short_name": "Finance",
+  "description": "Track salary, expenses, and savings with smart insights — works fully offline.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#6c5ce7",
-  "theme_color": "#6c5ce7",
+  "background_color": "#5b5bf6",
+  "theme_color": "#5b5bf6",
   "icons": [
     {
       "src": "icons/icon-192.png",

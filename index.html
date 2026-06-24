@@ -3,17 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0" />
-<title>Expense Tracker</title>
+<title>Finance Assistant</title>
 
 <!-- PWA setup -->
-<meta name="theme-color" content="#6c5ce7" />
+<meta name="theme-color" content="#5b5bf6" />
 <link rel="manifest" href="manifest.json" />
 <link rel="icon" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="Expenses" />
+<meta name="apple-mobile-web-app-title" content="Finance" />
 
 <link rel="stylesheet" href="style.css" />
 </head>
@@ -23,8 +23,11 @@
   <!-- Top bar -->
   <header class="topbar">
     <div class="topbar-content">
-      <p class="topbar-sub">Hi there 👋</p>
-      <h1 id="monthTitle">Month</h1>
+      <div>
+        <p class="topbar-sub">Hi there 👋</p>
+        <h1 id="monthTitle">Month</h1>
+      </div>
+      <button id="themeToggleBtn" class="icon-btn" aria-label="Toggle dark mode">🌙</button>
     </div>
   </header>
 
@@ -34,21 +37,35 @@
     <section id="screen-home" class="screen active">
 
       <div id="notifBanner" class="notif-banner hidden">
-        <span>🔔 Get a daily reminder to log your expenses</span>
+        <span>🔔 Get daily reminders &amp; overspend alerts</span>
         <div class="notif-banner-actions">
           <button id="enableNotifBtn" class="btn-small">Enable</button>
           <button id="dismissNotifBtn" class="btn-small ghost" aria-label="Dismiss">✕</button>
         </div>
       </div>
 
-      <div class="card balance-card">
-        <p class="label">Remaining Balance</p>
-        <h2 id="remainingBalance">₹0</h2>
+      <!-- Hero balance card -->
+      <div class="card hero-card">
+        <p class="label on-hero">Current Balance</p>
+        <h2 id="remainingBalance" class="hero-amount" data-raw-value="0">₹0</h2>
         <div class="balance-sub">
           <div><span class="dot income"></span>Salary <strong id="salaryDisplay">₹0</strong></div>
           <div><span class="dot expense"></span>Spent <strong id="totalExpenseDisplay">₹0</strong></div>
         </div>
-        <button id="editSalaryBtn" class="link-btn">Edit Monthly Salary →</button>
+        <button id="editSalaryBtn" class="link-btn on-hero">Edit Monthly Salary →</button>
+      </div>
+
+      <!-- Smart insight message -->
+      <div id="insightBanner" class="insight-banner">
+        <span id="insightIcon">✅</span>
+        <span id="insightText">You are on track this month</span>
+      </div>
+
+      <!-- Daily budget suggestion -->
+      <div class="card budget-card">
+        <p class="label">Suggested Daily Budget</p>
+        <h3 id="dailyBudgetAmount">₹0 / day</h3>
+        <p class="hint-text" id="dailyBudgetHint">for the rest of this month</p>
       </div>
 
       <div class="card carryforward-card hidden" id="carryForwardCard">
@@ -68,7 +85,7 @@
       <div class="card">
         <div class="row-between">
           <p class="label">Recent Expenses</p>
-          <button class="link-btn" data-nav="summary">View all →</button>
+          <button class="link-btn" data-nav="insights">View all →</button>
         </div>
         <ul id="recentExpenseList" class="expense-list"></ul>
         <p id="noExpensesMsg" class="empty-msg hidden">No expenses yet. Tap + to add one!</p>
@@ -84,6 +101,11 @@
         <div class="amount-input-wrap">
           <span class="currency-sign">₹</span>
           <input type="number" id="amountInput" placeholder="0" inputmode="decimal" min="0" step="0.01" />
+        </div>
+
+        <div id="recentCatRow" class="recent-cat-row hidden">
+          <p class="label">Recently Used</p>
+          <div id="recentCatChips" class="chip-row"></div>
         </div>
 
         <p class="label">Category</p>
@@ -103,8 +125,8 @@
 
     </section>
 
-    <!-- ============ SUMMARY ============ -->
-    <section id="screen-summary" class="screen">
+    <!-- ============ INSIGHTS ============ -->
+    <section id="screen-insights" class="screen">
 
       <div class="card overview-grid">
         <div><p class="label">Salary</p><h3 id="sumSalary">₹0</h3></div>
@@ -113,10 +135,38 @@
         <div><p class="label">Carried Fwd</p><h3 id="sumCarry">₹0</h3></div>
       </div>
 
+      <div class="card comparison-card">
+        <p class="label">This Month vs Last Month</p>
+        <div class="comparison-row">
+          <div class="comparison-col">
+            <p class="hint-text">This month</p>
+            <h3 id="compThisMonth">₹0</h3>
+          </div>
+          <div class="comparison-col">
+            <p class="hint-text">Last month</p>
+            <h3 id="compLastMonth">₹0</h3>
+          </div>
+        </div>
+        <p id="comparisonDelta" class="comparison-delta">—</p>
+      </div>
+
+      <div class="card forecast-card">
+        <p class="label">End-of-Month Forecast</p>
+        <h3 id="forecastBalance">₹0</h3>
+        <p class="hint-text">Top category: <strong id="topCategoryText">—</strong></p>
+        <p id="overspendWarning" class="warning-text hidden"></p>
+      </div>
+
       <div class="card">
         <p class="label">Spending by Category</p>
-        <div id="categoryBreakdown" class="category-breakdown"></div>
+        <div id="categoryPieWrap" class="chart-wrap"><canvas id="categoryPieChart"></canvas></div>
+        <div id="categoryLegend" class="category-legend"></div>
         <p id="noBreakdownMsg" class="empty-msg hidden">No expenses to break down yet.</p>
+      </div>
+
+      <div class="card">
+        <p class="label">Daily Spending Trend</p>
+        <div id="dailyLineWrap" class="chart-wrap"><canvas id="dailyLineChart"></canvas></div>
       </div>
 
       <div class="card">
@@ -138,6 +188,20 @@
           <span>Reminder time</span>
           <input type="time" id="reminderTime" />
         </div>
+        <div class="setting-row">
+          <span>Overspend alerts</span>
+          <label class="switch">
+            <input type="checkbox" id="overspendToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="setting-row">
+          <span>Dark mode</span>
+          <label class="switch">
+            <input type="checkbox" id="darkModeToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
         <button id="clearDataBtn" class="btn-danger">Reset All Data</button>
       </div>
 
@@ -153,8 +217,8 @@
     <button class="nav-btn nav-btn-fab" data-nav="add" aria-label="Add expense">
       <span class="nav-icon-fab">+</span>
     </button>
-    <button class="nav-btn" data-nav="summary">
-      <span class="nav-icon">📊</span><span>Summary</span>
+    <button class="nav-btn" data-nav="insights">
+      <span class="nav-icon">📊</span><span>Insights</span>
     </button>
   </nav>
 
@@ -177,6 +241,8 @@
 
 </div>
 
+<!-- Chart.js (CDN) — cached by the service worker so charts keep working offline after the first load -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
